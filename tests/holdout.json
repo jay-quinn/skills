@@ -1,0 +1,4 @@
+[
+ ["pdf","比较能在本地把 PDF 转成 Markdown 并提取表格的开源项目，给 GitHub 链接和各自的特点。",["docling-project/docling","opendatalab/mineru","datalab-to/marker"]],
+ ["cache","调研长上下文大模型推理中的 KV cache 分页管理、压缩和低比特量化，分别给经典论文的 arXiv 链接和优化目标。",["2309.06180","2306.14048","2402.02750"]]
+]

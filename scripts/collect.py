@@ -1,6 +1,7 @@
 """Shared pagination, evidence and failure accounting for public metadata."""
 
 import argparse
+from http.client import HTTPException
 import json
 import math
 import os
@@ -53,6 +54,10 @@ def collect(query, fetch, *, limit, size, cap, start=0):
             result["incomplete_results"] |= partial
             result["pages"] += 1
             items.extend(batch[: min(limit - len(items), cap - offset)])
+            if total is None:
+                # A ranked index may only expose a single page, without a count.
+                result["incomplete_results"] = True
+                break
             if offset + len(batch) >= total:
                 break
             if not batch or (len(batch) < size and offset % size == 0):
@@ -64,6 +69,7 @@ def collect(query, fetch, *, limit, size, cap, start=0):
             break
         except (
             URLError,
+            HTTPException,
             TimeoutExpired,
             TimeoutError,
             OSError,

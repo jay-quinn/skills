@@ -1,12 +1,17 @@
 # 工具与额度
 
-基础检索只需 Python 3.10+ 和联网。仓库脚本优先调用已登录的 gh，其次使用 GitHub REST。仅检索公开仓库。arXiv 不需要 Key。原生 web_search 取决于运行环境，命令行开关不能证明实际调用。可查 Codex JSONL 中的 web_search 事件。fetch 只能读取指定网页。
+基础检索只需 Python 3.10+ 和联网。脚本只查询公开仓库、arXiv 元数据和 Hugging Face Papers 公开索引，无需另购搜索服务或安装 MCP。GitHub 优先沿用 gh 登录。没有 gh 或 gh 明确提示未登录时，可用 REST，未提供令牌则匿名查询。遇到 403 或 429 不切换身份重试。Codex 及子 Agent 仍会消耗宿主模型额度。
+
+原生 web_search 取决于宿主和提供商。即使有工具完成事件，也要检查是否拿到可用结果。只有网页读取功能的 fetch 需要先知道网址。
 
 ## 可选的扩展
 
-- [OpenAlex](https://help.openalex.org/api/authentication/) 可匿名做小查询。自己的免费 Key 可隔离共享额度，深分页需要 Key。以论文 DOI 查 works，再查 referenced_works 和 filter=cites:W…，注意单篇成功不代表列表可用。
+- [OpenAlex](https://help.openalex.org/api/authentication/) 可匿名做小查询。需要继续按游标翻页时，在[账号设置](https://openalex.org/settings/api-key)申请免费 Key。以论文 DOI 查 works，再查 referenced_works 和 filter=cites:W…，注意单篇成功不代表列表可用。
 - [Semantic Scholar](https://www.semanticscholar.org/product/api) 可申请 Key。用 graph/v1/paper/search/bulk 的 token 翻页，按论文 ID 分查 references 和 citations。匿名请求共用限额。
-- [grep.app](https://mcp.grep.app) 可匿名搜公开源码。Exa 高级检索入口为 [Exa MCP](https://github.com/exa-labs/exa-mcp-server)，匿名额度有限。Tavily、Parallel 等按账号和用量计费。未经允许不启用付费调用。
+- [grep.app](https://vercel.com/blog/grep-a-million-github-repositories-via-mcp) 可搜公开源码，MCP 地址为 https://mcp.grep.app 。
+- [Exa MCP](https://github.com/exa-labs/exa-mcp-server) 的托管搜索可匿名限量使用。Exa Agent 需要 OAuth 或 Key。
+- [Parallel MCP](https://docs.parallel.ai/integrations/mcp/quickstart) 的基础网页搜索和读取可匿名限量使用。web_research 需要认证，认证请求可能计费。
+- [Tavily](https://docs.tavily.com/documentation/api-credits) 提供免费额度，先在[控制台](https://app.tavily.com)取得 Key。是否开通付费由用户决定。
 
 在 T3 Code 中已有连接就用，不自动改设置。需要时在 T3 的 MCP 管理入口配置对应环境，检查新会话能否列出工具并用公开词实际查询。远程 MCP 会收到查询。密钥仅交给相应服务的安全配置入口。本地脚本不调用这些可选服务。
 

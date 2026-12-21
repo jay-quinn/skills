@@ -44,6 +44,12 @@ def parse_atom(data):
     return total, entries
 
 
+def by_ids(identifiers, timeout):
+    # Keep commas visible for the Atom API's id_list parameter.
+    params = dict(id_list=",".join(identifiers), max_results=len(identifiers))
+    return get_feed(params, timeout)
+
+
 def request(q, offset, size, args):
     params = dict(
         search_query=q,
@@ -52,9 +58,13 @@ def request(q, offset, size, args):
         sortBy=args.sort_by,
         sortOrder=args.sort_order,
     )
-    url = "https://export.arxiv.org/api/query?" + urlencode(params)
+    return get_feed(params, args.timeout)
+
+
+def get_feed(params, timeout):
+    url = "https://export.arxiv.org/api/query?" + urlencode(params, safe=",")
     with urlopen(
-        Request(url, headers={"User-Agent": "wide-search/2"}), timeout=args.timeout
+        Request(url, headers={"User-Agent": "wide-search/3"}), timeout=timeout
     ) as resp:
         total, items = parse_atom(resp.read())
     return total, False, items

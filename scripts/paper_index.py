@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 
-def parse(data):
+def parse(data, *, details=False):
     if not isinstance(data, list):
         raise ValueError("unexpected paper list")
     items = {}
@@ -23,7 +23,22 @@ def parse(data):
             title=paper["title"],
             arxiv_url="https://arxiv.org/abs/" + aid,
         )
+        if details:
+            items[aid]["summary"] = " ".join((paper.get("summary") or "").split())
+            repo = paper.get("githubRepo") or ""
+            if re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/?", repo):
+                items[aid]["repo"] = repo.rstrip("/")
     return list(items.values())
+
+
+def search(query, timeout=15, *, details=False):
+    url = "https://huggingface.co/api/papers/search?" + urlencode(
+        {"q": query, "limit": 25}
+    )
+    with urlopen(
+        Request(url, headers={"User-Agent": "wide-search/2"}), timeout=timeout
+    ) as response:
+        return parse(json.load(response), details=details)
 
 
 def main():
@@ -32,13 +47,9 @@ def main():
     q = p.parse_args().query.strip()
     if not q:
         p.error("provide a public topic")
-    url = "https://huggingface.co/api/papers/search?" + urlencode({"q": q, "limit": 25})
     row = dict(query=q, total=None, partial=True, items=[], error=None, pages=0)
     try:
-        with urlopen(
-            Request(url, headers={"User-Agent": "wide-search/2"}), timeout=15
-        ) as response:
-            row.update(items=parse(json.load(response)), pages=1)
+        row.update(items=search(q), pages=1)
     except HTTPError as exc:
         row["error"] = f"HTTP {exc.code}"
     except (OSError, ValueError, TypeError, KeyError) as exc:

@@ -10,6 +10,10 @@
 - [Semantic Scholar API tutorial](https://www.semanticscholar.org/product/api/tutorial)
 - [Codex web search](https://learn.chatgpt.com/docs/web-search.md)
 - [Codex config reference](https://learn.chatgpt.com/docs/config-file/config-reference.md)
+- [Codex 配置字段与默认值](https://developers.openai.com/codex/config-schema.json)
+- [Codex 子 Agent](https://developers.openai.com/codex/multi-agent/)
+- [Hugging Face Paper Pages](https://huggingface.co/docs/hub/paper-pages)
+- [PyMuPDF 读取与文本提取](https://pymupdf.readthedocs.io/en/latest/the-basics.html)
 - [GitHub MCP Server](https://github.com/github/github-mcp-server)
 - [grep.app GitHub MCP](https://vercel.com/blog/grep-a-million-github-repositories-via-mcp)
 - [Exa MCP Server](https://github.com/exa-labs/exa-mcp-server)
@@ -22,4 +26,4 @@
 
 ## 分工设计参考
 
-参考 [Codex Wide Research](https://github.com/grapeot/codex_wide_research/blob/master/wide_research_prompt_cn.md) 的独立检索与汇总流程，以及 [Deep Research 的网页研究员配置](https://github.com/Weizhena/Deep-Research-skills/blob/master/agents-codex/web-researcher.toml) 的角色边界。这里按来源分配配额，用宿主的子任务回执决定下一轮查什么，不要求安装第三方提示词或修改全局角色。
+参考 [Codex Wide Research](https://github.com/grapeot/codex_wide_research/blob/master/wide_research_prompt_cn.md) 的独立检索与汇总流程，以及 [Deep Research 的网页研究员配置](https://github.com/Weizhena/Deep-Research-skills/blob/master/agents-codex/web-researcher.toml) 的角色边界。主 Agent 负责核心主题，补查按来源或方向分工。全面调研时才根据缺口决定是否再查一轮。不需要安装第三方提示词或修改全局角色。

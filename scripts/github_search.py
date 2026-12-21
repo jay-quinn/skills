@@ -44,23 +44,17 @@ def page(q, offset, size, args):
     if args.sort:
         params["sort"] = args.sort
     path = "search/repositories?" + urlencode(params)
-    if shutil.which("gh") and (
-        os.getenv("GH_TOKEN")
-        or os.getenv("GITHUB_TOKEN")
-        or subprocess.run(
-            ["gh", "auth", "status", "--hostname", "github.com"],
-            capture_output=True,
-            timeout=10,
-        ).returncode
-        == 0
-    ):
+    # gh auth status probes the network. Let the actual search determine availability.
+    if shutil.which("gh"):
         res = subprocess.run(
             ["gh", "api", "--hostname", "github.com", path],
             capture_output=True,
             timeout=args.timeout,
             env={**os.environ, "GH_PROMPT_DISABLED": "1"},
         )
-        if res.returncode:
+        if not res.returncode:
+            return parse_response(json.loads(res.stdout))
+        if b"gh auth login" not in res.stderr or b"HTTP " in res.stderr:
             import re
             from urllib.error import HTTPError
 
@@ -68,7 +62,6 @@ def page(q, offset, size, args):
             if match:
                 raise HTTPError("", int(match[1]), "GitHub", {}, None)
             raise OSError("gh failed")
-        return parse_response(json.loads(res.stdout))
     headers = {"User-Agent": "wide-search/2"}
     token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN")
     if token:
