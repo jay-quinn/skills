@@ -9,6 +9,7 @@ import collect
 import arxiv_search
 import coverage_report
 import github_search
+import paper_index
 
 
 class Pages(unittest.TestCase):
@@ -102,3 +103,28 @@ class Pages(unittest.TestCase):
         self.assertEqual(s["duplicates"], 3)
         self.assertEqual(s["groups"][0]["queries"], [1, 2, 3, 4])
         self.assertTrue(s["coverage_complete"])
+
+    def test_secondary_index(self):
+        item = {"paper": {"id": "2508.07999", "title": "Test"}}
+        self.assertEqual(
+            paper_index.parse([item, item]),
+            [
+                dict(
+                    id="2508.07999",
+                    arxiv_id="2508.07999",
+                    title="Test",
+                    arxiv_url="https://arxiv.org/abs/2508.07999",
+                )
+            ],
+        )
+        self.assertEqual(paper_index.parse([]), [])
+        with self.assertRaises(ValueError):
+            paper_index.parse({"error": "quota"})
+
+    def test_index_not_complete(self):
+        row = dict(items=[], returned=0, total=None, error=None, partial=True)
+        self.assertFalse(
+            coverage_report.summarize([dict(source="hf_papers", queries=[row])])[
+                "coverage_complete"
+            ]
+        )
