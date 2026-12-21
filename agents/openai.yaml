@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wide Search"
+  short_description: "快速核实事实，或并行检索开源项目、论文和实验依据并检查遗漏"
+  default_prompt: "Use $wide-search to research this question and verify coverage."

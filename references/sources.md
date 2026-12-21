@@ -19,3 +19,7 @@
 - [Ai2 Asta plugins](https://github.com/allenai/asta-plugins)
 
 接口额度、搜索索引、MCP 工具名和免费额度会变化。运行时以来源当前文档和实际返回为准。脚本不会把搜索失败解释成没有结果。
+
+## 分工设计参考
+
+参考 [Codex Wide Research](https://github.com/grapeot/codex_wide_research/blob/master/wide_research_prompt_cn.md) 的独立检索与汇总流程，以及 [Deep Research 的网页研究员配置](https://github.com/Weizhena/Deep-Research-skills/blob/master/agents-codex/web-researcher.toml) 的角色边界。这里按来源分配配额，用宿主的子任务回执决定下一轮查什么，不要求安装第三方提示词或修改全局角色。

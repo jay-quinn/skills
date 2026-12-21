@@ -8,7 +8,7 @@
 
 arXiv API 返回 `totalResults`。使用 `start` 和 `max_results` 读取后续页面。单次请求最多 2,000 条，建议把每个查询缩小到不超过 1,000 条，并在连续请求之间等待约 3 秒。
 
-结果需要去掉版本号后用 arXiv ID 去重。相同论文也可能通过 DOI、Crossref 或 Semantic Scholar 返回，最终再用 DOI 和规范化标题合并。
+结果需要去掉版本号后用 arXiv ID 去重。相同论文也可能通过 DOI、Crossref 或 Semantic Scholar 返回，优先按 DOI 合并，标题相似时人工核对作者和版本。
 
 ## 引文扩展
 

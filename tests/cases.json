@@ -1,0 +1,37 @@
+[
+  [
+    "quick",
+    "GitHub CLI 的 gh search repos 默认最多返回几条？请给官方链接。",
+    [
+      "cli.github.com/manual/gh_search_repos"
+    ]
+  ],
+  [
+    "dev",
+    "找支持 arXiv 搜索或论文检索的开源 MCP 服务器，给 GitHub 仓库链接。",
+    [
+      "blazickjp/arxiv-mcp-server",
+      "openags/paper-search-mcp",
+      "andybrandt/mcp-simple-arxiv"
+    ]
+  ],
+  [
+    "paper",
+    "调研 Agentic Broad Information Seeking、Wide Research 和 Deep Search 相关论文，给 arXiv 链接。",
+    [
+      "2508.07999",
+      "2602.02636",
+      "2508.05668"
+    ]
+  ],
+  [
+    "algo",
+    "找用于评估 RAG 检索召回率和答案完整性的公开基准、数据集和实现，给 GitHub 和 arXiv 链接，区分指标。",
+    [
+      "explodinggradients/ragas",
+      "2309.15217",
+      "stanford-futuredata/ares",
+      "2311.09476"
+    ]
+  ]
+]
