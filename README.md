@@ -12,6 +12,7 @@ Agent skills for clear Chinese writing and practical project maintenance.
 | --- | --- | --- |
 | [plain-language-zh](https://github.com/YijiaQian/skills/tree/skill/plain-language-zh) | 把黑话和过度压缩的句子展开，解释必要术语，保留事实、条件和不确定性 | 写解释、文档、方案、评审意见，或改写难懂的中文 |
 | [agent-maintenance](https://github.com/YijiaQian/skills/tree/skill/agent-maintenance) | 核对事实来源，明确文档归属，同步代码与说明，复用已有检查 | 开发、重构和维护项目，整理与实现脱节的文档 |
+| [wide-search](https://github.com/YijiaQian/skills/tree/skill/wide-search) | 为复杂任务组织 GitHub、arXiv、学术数据库和网页的多查询、分页、去重、补漏和覆盖报告 | 项目开发、科研实验、算法调研、论文综述和方案盘点 |
 
 两者可以搭配：`plain-language-zh` 负责让读者看懂；`agent-maintenance` 负责让修改有来源、说明与实现一致、验证范围说得清楚。
 
@@ -31,6 +32,7 @@ git clone --branch main --single-branch https://github.com/YijiaQian/skills.git
 cd skills
 .\install.ps1 plain-language-zh -Target "$env:USERPROFILE\.agents\skills"
 .\install.ps1 agent-maintenance -Target "$env:USERPROFILE\.agents\skills"
+.\install.ps1 wide-search -Target "$env:USERPROFILE\.codex\skills"
 ```
 
 ### macOS / Linux
@@ -40,9 +42,48 @@ git clone --branch main --single-branch https://github.com/YijiaQian/skills.git
 cd skills
 bash ./install.sh plain-language-zh "$HOME/.agents/skills"
 bash ./install.sh agent-maintenance "$HOME/.agents/skills"
+bash ./install.sh wide-search "$HOME/.codex/skills"
 ```
 
-`~/.agents/skills` 是 Codex 和 OpenCode 支持的用户级技能目录。示例显式指定这个共享目录；省略目标参数时，现有脚本默认安装到 `~/.codex/skills`。其他助手请使用其实际支持的目录。已有安装不会被后台自动更新，重新安装前可先核对对应分支的变更。
+`~/.agents/skills` 是 Codex 和 OpenCode 支持的用户级技能目录。示例显式指定这个共享目录；省略目标参数时，现有脚本默认安装到 `~/.codex/skills`。其他助手请使用其实际支持的目录。一次性安装不会后台更新。需要自动同步时使用下面的本地同步脚本并显式注册计划任务。
+
+## wide-search 的使用方式
+
+`wide-search` 对普通问题保持快速模式。遇到项目开发、科研实验、算法方法、论文或开源项目盘点时进入广度模式。广度模式默认把只读检索拆给 GitHub、论文、网页和补漏四个子 Agent，主 Agent 负责合并、去重、冲突核验和最终报告。当前会话没有子 Agent 能力时，主 Agent 仍按四路顺序执行，并报告没有并行化。
+
+广度模式自带两个不依赖 API Key 的确定性脚本。它们会检查 GitHub 分页和 `incomplete_results`，读取 arXiv 的 `totalResults`，并保留失败、限流和未完成状态。
+
+```powershell
+python -X utf8 .\skill\wide-search\scripts\github_search.py `
+  --query 'arxiv mcp in:name,description,readme archived:false' `
+  --max-results 100 --output github.json
+
+python -X utf8 .\skill\wide-search\scripts\arxiv_search.py `
+  --query 'ti:"deep research"' --max-results 50 --output arxiv.json
+
+python -X utf8 .\skill\wide-search\scripts\coverage_report.py github.json arxiv.json
+```
+
+GitHub 公共搜索和 arXiv 不要求 Key。GitHub Token、OpenAlex、Semantic Scholar、Exa、Tavily 和 Parallel 的 Key 只用于提高额度或增加来源，均是可选配置。不要把 Key 写进仓库或运行日志。
+
+## 从本地仓库自动同步 wide-search
+
+仓库原来只有一次性安装脚本，没有后台更新机制。Windows 可以使用下面的脚本。它只在工作树干净且 `main` 能快进时 pull，随后把 `skill/wide-search` 安装到本地 Codex 技能目录。遇到本地改动、分支分叉、源分支缺失或网络错误时会停止，不会自动 merge、commit、push 或删除用户目录。
+
+```powershell
+$repo = 'G:\project\skills'
+powershell -ExecutionPolicy Bypass -File "$repo\tools\sync_skills.ps1" `
+  -Repo $repo -Target "$env:USERPROFILE\.codex\skills"
+
+# 每天 03:30 按当前用户的本地时间执行
+powershell -ExecutionPolicy Bypass -File "$repo\tools\register_wide_search_task.ps1" `
+  -Repo $repo -At '03:30'
+
+Get-ScheduledTask -TaskName 'CodexWideSearchSkillSync'
+Get-Content "$env:LOCALAPPDATA\YijiaQian-skills\sync.log" -Tail 5
+```
+
+计划任务只调用本地同步脚本，不保存 API Key。任务默认使用当前交互用户运行，因此电脑关机时不会执行；`-StartWhenAvailable` 会在下次可用时补跑一次。
 
 ## 怎么使用
 
