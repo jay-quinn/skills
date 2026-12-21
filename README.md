@@ -4,7 +4,7 @@
 
 Agent skills for clear Chinese writing and practical project maintenance.
 
-本仓库目前提供两个技能，可用于支持 `SKILL.md` 的助手；安装示例面向 Codex 和 OpenCode。不需要额外的模型 API、账号或运行服务。
+本仓库目前提供三个技能，可用于支持 `SKILL.md` 的助手；安装示例面向 Codex 和 OpenCode。基础检索无需付费搜索 Key。使用子 Agent 会消耗宿主的模型额度。
 
 ## 选一个适合你的技能
 
@@ -14,7 +14,7 @@ Agent skills for clear Chinese writing and practical project maintenance.
 | [agent-maintenance](https://github.com/YijiaQian/skills/tree/skill/agent-maintenance) | 核对事实来源，明确文档归属，同步代码与说明，复用已有检查 | 开发、重构和维护项目，整理与实现脱节的文档 |
 | [wide-search](https://github.com/YijiaQian/skills/tree/skill/wide-search) | 为复杂任务组织 GitHub、arXiv、学术数据库和网页的多查询、分页、去重、补漏和覆盖报告 | 项目开发、科研实验、算法调研、论文综述和方案盘点 |
 
-两者可以搭配：`plain-language-zh` 负责让读者看懂；`agent-maintenance` 负责让修改有来源、说明与实现一致、验证范围说得清楚。
+可以搭配使用。`plain-language-zh` 负责让读者看懂；`agent-maintenance` 负责让修改有来源、说明与实现一致、验证范围说得清楚。
 
 例如：
 
@@ -49,41 +49,33 @@ bash ./install.sh wide-search "$HOME/.codex/skills"
 
 ## wide-search 的使用方式
 
-`wide-search` 对普通问题保持快速模式。遇到项目开发、科研实验、算法方法、论文或开源项目盘点时进入广度模式。广度模式默认把只读检索拆给 GitHub、论文、网页和补漏四个子 Agent，主 Agent 负责合并、去重、冲突核验和最终报告。当前会话没有子 Agent 能力时，主 Agent 仍按四路顺序执行，并报告没有并行化。
+安装后新开 Codex 或 T3 Code 的 Codex 会话，输入以下任一问题。
 
-广度模式自带两个不依赖 API Key 的确定性脚本。它们会检查 GitHub 分页和 `incomplete_results`，读取 arXiv 的 `totalResults`，并保留失败、限流和未完成状态。
+~~~text
+$wide-search gh search repos 默认返回几条？给官方链接。
+$wide-search 调研 RAG 召回率和答案完整性的评测方法，核对论文、实现和实验条件。
+~~~
 
-```powershell
-python -X utf8 .\skill\wide-search\scripts\github_search.py `
-  --query 'arxiv mcp in:name,description,readme archived:false' `
-  --max-results 100 --output github.json
+单个事实直接核对。复杂问题默认并行派出三个子 Agent，分别检索 GitHub、论文和官方网页。主 Agent 收齐回执后复用子 Agent 补漏，报告分页、重复项和失败来源。宿主限制并发时说明实际分工。若宿主要求用户明确授权，可在问题中加“请并行使用多个子 Agent”。
 
-python -X utf8 .\skill\wide-search\scripts\arxiv_search.py `
-  --query 'ti:"deep research"' --max-results 50 --output arxiv.json
+脚本需要 Python 3.10+。见[检索示例与退出码](https://github.com/YijiaQian/skills/blob/skill/wide-search/SKILL.md)和[可选服务与 Key](https://github.com/YijiaQian/skills/blob/skill/wide-search/references/mcp-and-keys.md)。
 
-python -X utf8 .\skill\wide-search\scripts\coverage_report.py github.json arxiv.json
-```
+## 从本地仓库同步 wide-search
 
-GitHub 公共搜索和 arXiv 不要求 Key。GitHub Token、OpenAlex、Semantic Scholar、Exa、Tavily 和 Parallel 的 Key 只用于提高额度或增加来源，均是可选配置。不要把 Key 写进仓库或运行日志。
+一次性安装和持续同步任选一种。持续同步请从干净的 main 工作区运行下列命令。若已用一次性脚本安装，目录可能含有 .git，先检查并把已有目录备份到技能目录之外。同步不会覆盖无法识别的本地版本。
 
-## 从本地仓库自动同步 wide-search
+~~~powershell
+python -B -X utf8 tools/sync_skills.py
+.	oolsegister_wide_search_task.ps1 -Preview
+# 确认预览后注册，每天按本机时间运行
+.	oolsegister_wide_search_task.ps1 -At '03:30'
+Get-ScheduledTaskInfo -TaskName CodexWideSearchSkillSync
+Get-Content "$env:LOCALAPPDATA\YijiaQian-skills\sync.log" -Tail 3
+~~~
 
-仓库原来只有一次性安装脚本，没有后台更新机制。Windows 可以使用下面的脚本。它只在工作树干净且 `main` 能快进时 pull，随后把 `skill/wide-search` 安装到本地 Codex 技能目录。遇到本地改动、分支分叉、源分支缺失或网络错误时会停止，不会自动 merge、commit、push 或删除用户目录。
+脚本只从指定 GitHub 仓库取 main 和 skill/wide-search。先检查分支、技能结构和本地文件哈希，再快进 main，备份旧技能到 ~/.codex/wide-search-backups，更新 ~/.codex/skills/wide-search。工作区有改动、历史分叉或网络失败时查看日志，保留本地内容。请信任上游后再启用，结构检查无法判断指令或脚本是否可信。
 
-```powershell
-$repo = 'G:\project\skills'
-powershell -ExecutionPolicy Bypass -File "$repo\tools\sync_skills.ps1" `
-  -Repo $repo -Target "$env:USERPROFILE\.codex\skills"
-
-# 每天 03:30 按当前用户的本地时间执行
-powershell -ExecutionPolicy Bypass -File "$repo\tools\register_wide_search_task.ps1" `
-  -Repo $repo -At '03:30'
-
-Get-ScheduledTask -TaskName 'CodexWideSearchSkillSync'
-Get-Content "$env:LOCALAPPDATA\YijiaQian-skills\sync.log" -Tail 5
-```
-
-计划任务只调用本地同步脚本，不保存 API Key。任务默认使用当前交互用户运行，因此电脑关机时不会执行；`-StartWhenAvailable` 会在下次可用时补跑一次。
+任务使用当前用户的交互式登录和普通权限，错过时间后由系统在可用时补跑。注册时固定 Python 路径，并复制同步器和校验器到本机。上游变更不会自动替换这两个程序。停用可运行 Disable-ScheduledTask -TaskName CodexWideSearchSkillSync。要更新程序，先核对并注销原任务，再从审查过的版本重新注册。恢复技能时先停用任务，保留现有目录，再将备份放回原处。哈希不一致时同步会停止。
 
 ## 怎么使用
 
