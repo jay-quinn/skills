@@ -1,46 +1,57 @@
-"""Run one evaluation arm using the current Codex login and quota."""
+"""Run one reproducible Codex evaluation arm."""
 
 import argparse
-import shutil
-import subprocess as sp
-import time
-import json
-import tempfile
 import collections
+import json
 from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
 
-root = Path(__file__).resolve().parent
+
+ROOT = Path(__file__).resolve().parent
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("mode", choices=["native", "normal", "skill"])
 parser.add_argument("output", type=Path)
 parser.add_argument("--case", choices=["quick", "dev", "paper", "algo"])
 parser.add_argument("--codex", default="codex")
-a = parser.parse_args()
-exe = shutil.which(a.codex)
+args = parser.parse_args()
+exe = shutil.which(args.codex)
 if not exe:
     parser.error("Codex CLI missing")
-mode = a.mode
-a.output.mkdir(parents=True, exist_ok=True)
+
+args.output.mkdir(parents=True, exist_ok=True)
 failed = False
-for tag, p, keys in json.loads((root / "cases.json").read_text(encoding="utf8")):
-    if a.case and a.case != tag:
+for tag, question, _anchors in json.loads(
+    (ROOT / "cases.json").read_text(encoding="utf8")
+):
+    if args.case and args.case != tag:
         continue
+
     head = {
-        "native": "仅使用内置 web_search 工具，若未暴露请只回 UNAVAILABLE，禁止用 shell、MCP 或猜测替代。",
-        "normal": "使用普通 Codex 联网检索，可用公开接口，不调用 wide-search 或子代理。",
-        "skill": "使用 $wide-search 检索。",
-    }[mode]
+        "native": "Use only the built-in web_search tool. If it is unavailable, return UNAVAILABLE. Do not use shell, MCP, or guesses.",
+        "normal": "Use ordinary Codex web research with public interfaces. Do not call wide-search or subagents.",
+        "skill": "Use $wide-search. This benchmark fixes the mode to standard. Do not upgrade to broad.",
+    }[args.mode]
+    if args.mode == "skill":
+        budget = (
+            "For a complex question, use two relevant lanes, at most two public queries per lane, "
+            "and a shared 90-second first-round deadline. Do not start a third agent, auto-fill gaps, "
+            "or wait repeatedly."
+        )
+    else:
+        budget = "For a complex question, use at most four public queries and keep the answer concise."
     prompt = (
-        head
-        + p
-        + " 仅查询公开信息，不改项目和配置，不查其他会话。复杂题最多列出12项，检索预算共8次请求（含补漏），每条简述依据，末尾标出实际查询与缺口。普通题一句话。"
+        head + " " + question + " Only inspect public information. Do not modify projects or configuration "
+        "and do not read other conversations. " + budget + " List at most 12 items, state evidence, "
+        "actual queries, elapsed time, and gaps. For a simple question, answer in one sentence."
     )
     start = time.time()
-    out = a.output / (mode + "-" + tag)
-    data = []
-    answer = ""
-    counts = collections.Counter()
-    cmd = [
+    output = args.output / f"{args.mode}-{tag}"
+    if output.with_suffix(".json").exists():
+        parser.error(f"output exists: {output.with_suffix('.json')}")
+    command = [
         str(exe),
         "--search",
         "exec",
@@ -54,9 +65,9 @@ for tag, p, keys in json.loads((root / "cases.json").read_text(encoding="utf8"))
         "-c",
         "features.memories=false",
     ]
-    if mode == "native":
-        cmd += ["-s", "read-only"]
-    for m in [
+    if args.mode == "native":
+        command += ["-s", "read-only"]
+    for server in (
         "fetch",
         "sequential-thinking",
         "memory",
@@ -65,63 +76,84 @@ for tag, p, keys in json.loads((root / "cases.json").read_text(encoding="utf8"))
         "cua_repl",
         "node_repl",
         "genai-deepwiki",
-    ]:
-        cmd += ["-c", f"mcp_servers.{m}.enabled=false"]
-    with tempfile.TemporaryDirectory() as d:
-        if mode == "skill":
+    ):
+        command += ["-c", f"mcp_servers.{server}.enabled=false"]
+
+    timed_out = False
+    with tempfile.TemporaryDirectory() as work:
+        if args.mode == "skill":
             shutil.copytree(
-                root.parent,
-                Path(d) / ".agents/skills/wide-search",
-                ignore=shutil.ignore_patterns(".git", "tests"),
+                ROOT.parent,
+                Path(work) / ".agents/skills/wide-search",
+                ignore=shutil.ignore_patterns(".git", "tests", "__pycache__"),
             )
-        if out.with_suffix(".json").exists():
-            parser.error("output exists")
         try:
-            x = sp.run(
-                cmd + ["-"],
+            process = subprocess.run(
+                command + ["-"],
                 input=prompt,
                 encoding="utf8",
                 errors="replace",
                 capture_output=True,
-                cwd=d,
-                timeout=550,
+                cwd=work,
+                timeout=240 if args.mode == "skill" else 550,
             )
-        except sp.TimeoutExpired:
-            x = sp.CompletedProcess(cmd, 124, "", "")
-    for line in x.stdout.splitlines():
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            process = subprocess.CompletedProcess(command, 124, "", "deadline")
+
+    events = []
+    answer = ""
+    counts = collections.Counter()
+    for line in process.stdout.splitlines():
         try:
-            e = json.loads(line)
+            event = json.loads(line)
         except ValueError:
             continue
-        i = e.get("item", {})
-        k = i.get("type", "")
-        counts[e.get("type", "") + "/" + k] += 1
-        data.append(
+        item = event.get("item", {})
+        item_type = item.get("type", "")
+        counts[f"{event.get('type', '')}/{item_type}"] += 1
+        events.append(
             [
-                e.get("type"),
-                k,
-                i.get("tool"),
-                i.get("status"),
-                i.get("id"),
-                e.get("usage"),
+                event.get("type"),
+                item_type,
+                item.get("tool"),
+                item.get("status"),
+                item.get("id"),
+                event.get("usage"),
             ]
         )
-        if k == "agent_message" and e["type"] == "item.completed":
-            answer = i.get("text", "")
-    result = dict(
-        mode=mode,
-        tag=tag,
-        exit=x.returncode,
-        seconds=round(time.time() - start, 1),
-        events=data,
-        answer=answer,
-    )
-    out.with_suffix(".json").write_text(
+        if event.get("type") == "item.completed" and item_type == "agent_message":
+            answer = item.get("text", "")
+    collab = [event for event in events if event[0] == "item.completed" and event[1] == "collab_tool_call"]
+    result = {
+        "mode": args.mode,
+        "tag": tag,
+        "exit": process.returncode,
+        "seconds": round(time.time() - start, 1),
+        "spawned_agents": sum(event[2] == "spawn_agent" for event in collab),
+        "wait_events": sum(event[2] == "wait" for event in collab),
+        "timed_out": timed_out,
+        "events": events,
+        "answer": answer,
+    }
+    output.with_suffix(".json").write_text(
         json.dumps(result, ensure_ascii=False, indent=1), encoding="utf8"
     )
-    print(mode, tag, x.returncode, result["seconds"], counts, answer[:150], flush=True)
-    if x.returncode or not answer:
+    print(
+        args.mode,
+        tag,
+        process.returncode,
+        result["seconds"],
+        counts,
+        f"spawned={result['spawned_agents']}",
+        answer[:150],
+        flush=True,
+    )
+    if process.returncode or not answer:
         failed = True
-
+    if args.mode == "skill" and result["seconds"] > 180:
+        failed = True
+    if args.mode == "skill" and result["spawned_agents"] > 1:
+        failed = True
 
 raise SystemExit(int(failed))
