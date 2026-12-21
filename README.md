@@ -56,19 +56,20 @@ $wide-search gh search repos 默认返回几条？给官方链接。
 $wide-search 调研 RAG 召回率和答案完整性的评测方法，核对论文、实现和实验条件。
 ~~~
 
-单个事实直接核对。复杂问题默认并行派出三个子 Agent，分别检索 GitHub、论文和官方网页。主 Agent 收齐回执后复用子 Agent 补漏，报告分页、重复项和失败来源。宿主限制并发时说明实际分工。若宿主要求用户明确授权，可在问题中加“请并行使用多个子 Agent”。
+单个事实由主 Agent 直接核对。一般调研由主 Agent 和一个子 Agent 同时查不同来源或关键词，总共最多发出四次公开请求，含核验。明确要求全面调研时才派三个子 Agent，分别查仓库、论文和官方网页。关键来源受限或结果有分歧时，说明缺口并在预算内补查一次。宿主限制并发时说明实际分工。
 
 脚本需要 Python 3.10+。见[检索示例与退出码](https://github.com/YijiaQian/skills/blob/skill/wide-search/SKILL.md)和[可选服务与 Key](https://github.com/YijiaQian/skills/blob/skill/wide-search/references/mcp-and-keys.md)。
 
 ## 从本地仓库同步 wide-search
 
-一次性安装和持续同步任选一种。持续同步请从干净的 main 工作区运行下列命令。若已用一次性脚本安装，目录可能含有 .git，先检查并把已有目录备份到技能目录之外。同步不会覆盖无法识别的本地版本。
+一次性安装和持续同步任选一种。同步脚本目前在 `chore/wide-search-sync` 分支。以下命令在该分支的工作区运行，参数指向另一个干净的 main 工作区。若已用一次性脚本安装，目录可能含有 .git，先检查并把已有目录备份到技能目录之外。同步不会覆盖无法识别的本地版本。
 
 ~~~powershell
-python -B -X utf8 tools/sync_skills.py
-.	oolsegister_wide_search_task.ps1 -Preview
+$repo = 'G:\project\skills'  # 按实际位置修改，指向 main 工作区
+python -B -X utf8 tools/sync_skills.py --repo $repo
+.\tools\register_wide_search_task.ps1 -Repo $repo -Preview
 # 确认预览后注册，每天按本机时间运行
-.	oolsegister_wide_search_task.ps1 -At '03:30'
+.\tools\register_wide_search_task.ps1 -Repo $repo -At '03:30'
 Get-ScheduledTaskInfo -TaskName CodexWideSearchSkillSync
 Get-Content "$env:LOCALAPPDATA\YijiaQian-skills\sync.log" -Tail 3
 ~~~
