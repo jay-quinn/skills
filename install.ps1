@@ -24,7 +24,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 $branch = "$Kind/$Name"
-$staging = Join-Path ([System.IO.Path]::GetTempPath()) ("skills-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+New-Item -ItemType Directory -Path $Target -Force | Out-Null
+$Target = (Resolve-Path -LiteralPath $Target).Path
+$staging = Join-Path $Target (".skills-" + [guid]::NewGuid().ToString("N"))
+$backup = $null
 
 try {
     Write-Host "克隆 $branch ..."
@@ -40,7 +43,6 @@ try {
         throw "$branch 的根目录缺少 $marker，分支结构不符合约定"
     }
 
-    New-Item -ItemType Directory -Path $Target -Force | Out-Null
     $dest = Join-Path $Target $Name
     if (Test-Path $dest) {
         $backup = "$dest.bak-" + (Get-Date -Format "yyyyMMddHHmmss")
@@ -48,7 +50,13 @@ try {
         Write-Host "已存在同名目录，备份为 $backup"
     }
 
-    Move-Item -LiteralPath $staging -Destination $dest
+    try { Move-Item -LiteralPath $staging -Destination $dest }
+    catch {
+        if ($backup -and -not (Test-Path -LiteralPath $dest)) {
+            Move-Item -LiteralPath $backup -Destination $dest
+        }
+        throw
+    }
     Write-Host "已安装到 $dest"
 }
 finally {
