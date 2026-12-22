@@ -86,6 +86,10 @@ class RoutingPolicy(unittest.TestCase):
         self.assertIn("共享 90 秒截止时间", dispatch)
         self.assertIn("启动三个来源 Agent", dispatch)
         self.assertIn("120", dispatch)
+        self.assertIn("连续调用三次 spawn_agent", dispatch)
+        self.assertIn("设置 github、papers、docs 等不同的 task_name", dispatch)
+        self.assertIn("不要调用 list_agents、轮询或等齐三份回执", dispatch)
+        self.assertIn("不要另行新建递归子任务", dispatch)
         self.assertIn("sufficient_candidates", dispatch)
 
     def test_benchmark_uses_standard_budget(self):

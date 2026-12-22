@@ -22,6 +22,8 @@ description: 适用于 Codex 和 T3 Code 的事实查证、项目、科研实验
 
 只选一种主查方式。用一次 exec_command 读公开来源。脚本支持的查询不调用 web_search，除非用户指定或无法执行命令。其他问题优先查官方文档与独立来源。只给一方分配 arXiv 请求。
 
+先算足 --budget。它至少要覆盖本条命令里每个 --repo、--paper、--arxiv 和 --ids，加每个 --readme，加上 --check 后面的数量。命令项、README 和 check 总数超过预算时会在联网前退出 2。多个 --ids 中的编号放在同一参数、用逗号分隔，算一个请求。主任务和子任务按各自额度写命令，不把任务间预留额度塞进主任务的预算。
+
 ~~~text
 python -B -X utf8 "<技能目录>/scripts/batch_search.py" --repo "英文核心词" --check 2 --focus "功能" --limit 20 --budget 3
 python -B -X utf8 "<技能目录>/scripts/batch_search.py" --repo "领域 任务" --ids "ID1,ID2,ID3" --readme "组织/项目" --limit 20 --budget 3

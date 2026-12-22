@@ -541,7 +541,40 @@ Read the paper at https://arxiv.org/abs/2402.12345v1
                 batch.search([("github", "a"), ("paper", "b")], budget=1)
             with self.assertRaises(ValueError):
                 batch.search([("github", "a")], budget=1, check=1)
+            with self.assertRaises(ValueError):
+                batch.search(
+                    [("github", "a")],
+                    budget=2,
+                    readmes=["owner/repo-a", "owner/repo-b"],
+                )
             fetch.assert_not_called()
+
+    def test_documented_search_budget_covers_queries_and_readme(self):
+        def fake_fetch(source, query, timeout):
+            if source == "github":
+                return 1, False, [repo(1, "CPU graph ANN")]
+            return (
+                1,
+                False,
+                [dict(id="2401.12345", title="ANN recall", summary="HNSW IVF-PQ")],
+            )
+
+        def fake_verify(item, query, timeout):
+            return dict(url="https://example.invalid/", excerpt="public evidence")
+
+        with (
+            patch.object(batch, "fetch", side_effect=fake_fetch) as fetch,
+            patch.object(batch, "verify", side_effect=fake_verify) as verify,
+            patch.object(batch.time, "sleep"),
+        ):
+            result = batch.search(
+                [("github", "local cpu graph ANN"), ("paper", "HNSW IVF PQ recall")],
+                budget=3,
+                readmes=["microsoft/DiskANN"],
+            )
+        self.assertEqual(result["requests"], 3)
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual(verify.call_count, 1)
 
     def test_evidence_boundary(self):
         with (

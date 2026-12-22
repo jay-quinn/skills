@@ -10,12 +10,13 @@
 
 ## 全面调研
 
-用户明确要求找全时启动三个来源 Agent。少于三个可用槽位时主 Agent 分担，用户限定来源时按方法、年代或场景分组。默认首轮共享 120 秒，每路不超过两次请求，另留两次核验或补漏。总检索目标不超过 180 秒。用户指定的预算优先。
+用户明确要求找全时启动三个来源 Agent。少于三个可用槽位时主 Agent 分担，用户限定来源时按方法、年代或场景分组。首轮从第一次派发起共享 120 秒。全组最多八次公开请求，每路至多两次，主查预留两次，失败、核验、翻页都计入。用户指定的预算优先。总检索目标不超过 180 秒。
 
-- GitHub 负责仓库、代码、许可证和实现状态。不要只按 Star 排序。
-- 论文方向负责 arXiv 的查询、原文与引文。单连接，每次间隔至少 3 秒。
-- 网页方向负责官方文档、数据集、维护者说明、版本和反例。可独立查尚未覆盖的论文索引。
-- 仅在有具体遗漏、相反证据或重要来源失败时复用一位已完成的子 Agent。补漏限一次，说明新术语与新增证据。不要默认执行两轮补漏。
+1. 紧接着连续调用三次 spawn_agent，分别设置 github、papers、docs 等不同的 task_name。纯公开上下文使用默认继承，省略 fork_turns。涉及私人信息时按上文隔离。给每位子 Agent 的 message 直接写一条完整任务，标明绝对路径、公开词和请求上限。不要只说“按计划执行”。示例为“只执行以下命令一次，退出 1 也读输出。返回三个 ID、对应依据、请求数或错误。不派发。不轮询其他任务。<命令>”。
+2. 每位子 Agent 只运行一个请求。GitHub 示例是 \`python -B -X utf8 "<技能目录>/scripts/batch_search.py" --repo "local cpu graph ann search" --budget 1 --limit 8\`。论文示例是 \`python -B -X utf8 "<技能目录>/scripts/batch_search.py" --paper "HNSW IVF PQ ANN recall benchmark" --budget 1 --limit 6\`。网页方向示例是 \`python -B -X utf8 "<技能目录>/scripts/batch_search.py" --readme "microsoft/DiskANN" --budget 1\`。按问题换公开词或仓库，每人只回短证据，不写报告。不组合多个请求，不尝试其他写法，不重试失败请求。
+3. 第三次派发后立即执行一条主查命令，例如 \`python -B -X utf8 "<技能目录>/scripts/batch_search.py" --repo "local cpu ann HNSW IVF PQ" --paper "HNSW IVF PQ ANN recall benchmark" --readme "facebookresearch/faiss" --budget 3 --limit 20\`。主任务各两个检索词加一份 README，预算为三次。没有可靠编号时换查方法名。全组只让一方访问 arXiv，单连接，间隔至少 3 秒。主查与子查错开查询和链接。
+4. 直接用已到达的证据。不要调用 list_agents、轮询或等齐三份回执。若关键来源缺失且子查能补足，只等一次，最多 10 秒且不超过首轮剩余时间。任务正文缺失按无证据处理，不再等待。只有明确遗漏或冲突、尚有本路余额和时间时才复用已完成的子任务补漏一次。不要另行新建递归子任务，也不要默认执行两轮补漏。
+5. 用一张表给出已核实的链接、方法、依据和限制，最后一行注明每路的回执、缺口和停止原因。未实测时不展开实验教程。用户要求详细报告时按用户要求提供。
 
 出现 429 或 403 后保留成功页，在限制解除前不要反复重试相同服务。受限时给可验证的部分结果。批量脚本只取首屏。需要继续时用同目录的 github_search.py 或 arxiv_search.py，指定 --query、--start 和 --max-results，按页计费。coverage_report.py 只合并单来源脚本的 JSON。批量 JSON 在 queries 下分来源记录。按仓库 ID、arXiv 编号或 DOI 合并，标题相似需核对作者和版本。
 
