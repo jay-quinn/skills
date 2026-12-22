@@ -374,6 +374,53 @@ class Batch(unittest.TestCase):
             self.assertIn(item["title"], matching[0])
         self.assertEqual(r["requests"], 1)
 
+    def test_short_license_declaration_survives_readme_cleanup(self):
+        for declaration, expected in (
+            ("## License\n\nMIT", "MIT"),
+            ("## 📝 License\n**MIT**", "MIT"),
+            ("### 许可证\n[BSD-3-Clause](LICENSE)", "BSD-3-Clause"),
+            ("## 라이선스\n이 프로젝트는 MIT 라이선스를 따릅니다.", "MIT 라이선스"),
+        ):
+            with self.subTest(declaration=declaration):
+                body = "# Index\nSearch local documents.\n" + declaration
+                with patch.object(
+                    batch, "urlopen", return_value=io.BytesIO(body.encode())
+                ) as net:
+                    r = batch.search([], readmes=["group/tool"], budget=1)
+                self.assertEqual(net.call_count, 1)
+                self.assertEqual(r["requests"], 1)
+                self.assertIn(expected, r["checks"][0].get("license_note", ""))
+                self.assertIn("README license (check scope)", batch.render(r))
+
+    def test_short_license_needs_its_own_section_and_direct_statement(self):
+        for body in (
+            "People at MIT\nMIT",
+            "## Third party license\nMIT",
+            "## License\n\n## Credits\nMIT",
+            "## License\nExample only\nMIT",
+            "## License\nMIT for demonstration data",
+            "## License\n    MIT",
+            "~~~markdown\n## License\nMIT\n~~~",
+            "~~~markdown\n## License\nApache-2.0\n~~~",
+            "## License\n~~~\nMIT\n~~~",
+            "## License\n\x60\x60\x60MIT\n\x60\x60\x60",
+            "## License\n\x60\x60\x60\nMIT\n\x60\x60\x60",
+            "## License\n\tMIT",
+            "## License\nTODO",
+        ):
+            with self.subTest(body=body):
+                self.assertFalse(batch.license_note(body))
+
+    def test_short_license_does_not_displace_restrictions(self):
+        body = (
+            "## License\nMIT\nModels for research only.\n"
+            "Training data for non-commercial use only."
+        )
+        note = batch.license_note(body)
+        self.assertIn("Models for research only", note)
+        self.assertIn("Training data for non-commercial use only", note)
+        self.assertLessEqual(len(note), 385)
+
     def test_existing_readme_keeps_license_scope_without_another_request(self):
         body = (
             "The library supports fast document conversion.\n"

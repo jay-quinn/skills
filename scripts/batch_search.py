@@ -364,11 +364,39 @@ def license_note(body):
         r"licen[cs]e\s*[:：]|Apache-2\.0|AGPL-3\.0|GPL-3\.0)|开源协议|许可协议",
         re.I,
     )
+    heading = re.compile(
+        r" {0,3}#{1,6}\s+[^\w#]*(?:licen[cs]e|许可证|许可协议|开源协议|라이선스)\s*#*\s*",
+        re.I,
+    )
+    short_name = re.compile(
+        r"(?:MIT|BSD-[23]-Clause|ISC|MPL-2\.0|Unlicense|Apache-2\.0|"
+        r"[AL]?GPL-\d\.\d(?:-only|-or-later)?)\.?"
+    )
     candidates = {}
-    for line in body.splitlines():
-        line = " ".join(line.split())
+    under_license = False
+    fence = None
+    for raw in body.splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        # A standalone name needs a heading, outside Markdown code examples.
+        marker = re.match(r" {0,3}(\x60{3,}|~{3,})", raw)
+        if marker:
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not raw[marker.end() :].strip():
+                fence = None
+        indented = raw.startswith(("    ", "\t"))
+        example = marker or fence or indented
+        short = None
+        if under_license and not example:
+            short = short_name.fullmatch(line.strip("*_\x60")) or re.search(
+                r"\b[A-Z][A-Za-z0-9.-]+\s+(?:라이선스|许可证)", line
+            )
+        under_license = not example and bool(heading.fullmatch(raw))
         limit = restricted.search(line)
-        match = limit or notice.search(line)
+        # Never hide a use restriction, even inside a quoted example.
+        match = limit or short or (not example and notice.search(line))
         if match:
             start = max(0, match.start() - 70)
             snippet = ("…" if start else "") + line[start : start + 188]
