@@ -246,6 +246,58 @@ def ordered(row, focus=""):
     return ranked
 
 
+def prioritize_papers(results, rows, focus):
+    """Reorder only discovery slots, keeping ID lookups and each query's lead."""
+
+    def normalized(text):
+        words = terms(text)
+        return words | {
+            word[:-1] for word in words if len(word) > 3 and word.endswith("s")
+        }
+
+    wanted = terms(focus)
+    if not wanted:
+        return results
+    queries = [terms(row["query"]) for row in rows]
+    seen = set()
+    slots = []
+    for i, item in enumerate(results):
+        first = item["matches"][0]
+        if rows[first]["source"] not in ("paper", "arxiv"):
+            continue
+        if first in seen:
+            slots.append(i)
+        seen.add(first)
+
+    def relevant(item):
+        title = item["title"].lower()
+        abstract = (item.get("summary") or "")[:800].lower()
+        headline = normalized(title)
+        tokens = headline | normalized(abstract)
+        for word in wanted:
+            if re.fullmatch(HAN + "+", word):
+                if word in title:
+                    headline.add(word)
+                if word in title or word in abstract:
+                    tokens.add(word)
+        overlap = len(tokens & wanted)
+        if headline & wanted or overlap >= min(2, len(wanted)):
+            return True
+        # Preserve a specific title even if its terminology differs from focus.
+        for index in item["matches"]:
+            query = queries[index]
+            if (len(query) > 1 and query <= headline) or (
+                overlap and query and query <= tokens
+            ):
+                return True
+        return False
+
+    ranked = sorted((results[i] for i in slots), key=relevant, reverse=True)
+    for i, item in zip(slots, ranked):
+        results[i] = item
+    return results
+
+
 def shortlist(rows, focus=""):
     """Keep requested records first, then round robin across discovery queries."""
     unique = {}
@@ -273,7 +325,7 @@ def shortlist(rows, focus=""):
                         found[k] = item[k]
         if len(unique) == previous:
             break
-    return list(unique.values())
+    return prioritize_papers(list(unique.values()), rows, focus)
 
 
 def valid_name(name):
@@ -389,11 +441,12 @@ def directory_leads(body, owner, query):
         inline = (words & tokens) | {
             word for word in words if re.fullmatch(HAN + "+", word) and word in text
         }
-        matches = inline | (terms(name.partition("/")[2]) & words)
+        slug = terms(name.partition("/")[2])
+        matches = inline | (slug & words)
         if not inline or len(matches) < min(2, len(words)):
             continue
-        # Preserve the curator's order for equally relevant entries.
-        rank = (len(matches), len(inline))
+        # A pair of words in both the slug and description breaks ties.
+        rank = (len(matches), len(inline), len(slug & inline) >= 2)
         if key not in candidates or rank > candidates[key][0]:
             candidates[key] = (rank, dict(name=name, excerpt=text[:180]))
     ranked = sorted(candidates.values(), key=lambda pair: pair[0], reverse=True)
@@ -458,7 +511,7 @@ def verify(item, query, timeout):
     proof = (
         excerpt(body, query, 156, passages=3)
         if item["kind"] == "repo"
-        else excerpt(body, query, 280)
+        else excerpt(body, query, 215, passages=2)
     )
     if not proof:
         raise ValueError("empty excerpt")
@@ -654,12 +707,12 @@ def render(r):
         else:
             summary = " ".join((item.get("summary") or "").split())
             if r["queries"][i]["source"] == "ids":
-                q = item["title"]
+                snippet = excerpt(summary, item["title"], 215, passages=2)
+            else:
+                snippet = excerpt(summary, q, 240)
             # Keep each title beside its canonical link for direct citation.
             url = "https://arxiv.org/abs/" + quote(item["id"], safe="/")
-            text = f"{item['title']} | {url} {item.get('repo', '')} | " + excerpt(
-                summary, q, 240
-            )
+            text = f"{item['title']} | {url} {item.get('repo', '')} | {snippet}"
             cited = [
                 url
                 for url in abstract_repos(summary)
@@ -700,7 +753,7 @@ def main():
     p.add_argument("--check", type=int, default=0)
     p.add_argument("--readme", action="append", default=[], metavar="OWNER/REPO")
     p.add_argument(
-        "--focus", default="", help="terms to prioritise in evidence excerpts"
+        "--focus", default="", help="domain terms for ranking and evidence excerpts"
     )
     p.add_argument("--budget", type=int, default=4)
     p.add_argument(

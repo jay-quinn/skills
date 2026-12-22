@@ -25,6 +25,149 @@ def repo(n, desc=""):
 
 
 class Batch(unittest.TestCase):
+    def test_paper_id_render_retains_method_when_context_matches_more_words(self):
+        item = dict(
+            id="2402.00001",
+            title="A local vector index using Nectar",
+            summary="A local vector index is expensive. We propose Nectar to share pages.",
+        )
+        with patch.object(batch, "fetch", return_value=(1, False, [item])):
+            data = batch.search([("ids", item["id"])], budget=1)
+        text = batch.render(data)
+        self.assertIn("index is expensive", text)
+        self.assertIn("propose Nectar", text)
+        self.assertEqual(text.count("https://arxiv.org/abs/2402.00001"), 1)
+        self.assertEqual(data["requests"], 1)
+
+    def test_domain_focus_defers_homonyms_but_keeps_each_lead_and_all_ids(self):
+        rows = [
+            dict(
+                source="paper",
+                query="Dune",
+                items=[
+                    dict(id="a", title="Dune"),
+                    dict(id="b", title="Dune of the desert"),
+                    dict(
+                        id="c",
+                        title="A new index",
+                        summary="Vector retrieval at scale.",
+                    ),
+                ],
+            ),
+            dict(
+                source="arxiv",
+                query="Pine tree",
+                items=[
+                    dict(id="d", title="Pine tree for indexing"),
+                    dict(id="e", title="Pine tree survey"),
+                    dict(id="f", title="Trees for vectors"),
+                ],
+            ),
+        ]
+        raw = batch.shortlist(rows)
+        focused = batch.shortlist(rows, "vector retrieval")
+        self.assertEqual([x["id"] for x in raw], list("adbecf"))
+        self.assertEqual([x["id"] for x in focused], list("adecfb"))
+        self.assertEqual(batch.shortlist(rows, ""), raw)
+        self.assertEqual([x["id"] for x in rows[0]["items"]], list("abc"))
+
+    def test_domain_focus_preserves_explicit_ids_repos_and_duplicate_evidence(self):
+        rows = [
+            dict(source="github", query="library", items=[repo(1), repo(2), repo(3)]),
+            dict(
+                source="paper",
+                query="IR",
+                items=[
+                    dict(
+                        id="b",
+                        title="Requested",
+                        repo="https://github.com/owner/example",
+                    ),
+                    dict(id="c", title="IR"),
+                    dict(id="d", title="IR detectors"),
+                    dict(id="e", title="Neural ranking for retrieval"),
+                ],
+            ),
+            dict(
+                source="ids",
+                query="a,b",
+                items=[dict(id="a", title="A"), dict(id="b", title="B")],
+            ),
+            dict(source="arxiv", query="failed", items=[]),
+        ]
+        raw = batch.shortlist(rows)
+        data = batch.shortlist(rows, "retrieval ranking")
+        self.assertEqual([x["id"] for x in data], ["a", "b", 1, "c", 2, "e", 3, "d"])
+        self.assertEqual(data[1]["matches"], [2, 1])
+        self.assertEqual(data[1]["repo"], "https://github.com/owner/example")
+        self.assertEqual({x["id"] for x in raw}, {x["id"] for x in data})
+
+    def test_focus_uses_word_boundaries_and_retains_chinese_terms(self):
+        rows = [
+            dict(
+                source="paper",
+                query="grid",
+                items=[
+                    dict(id="a", title="grid"),
+                    dict(id="b", title="grid mapping"),
+                    dict(id="c", title="跨语言检索方法"),
+                    dict(id="d", title="Map processing"),
+                ],
+            )
+        ]
+        results = batch.shortlist(rows, "检索 map")
+        self.assertEqual([x["id"] for x in results], list("acdb"))
+        self.assertEqual(batch.shortlist([], "检索 map"), [])
+
+    def test_domain_focus_requests_original_terms_once_with_no_extra_network(self):
+        data = [
+            dict(id="1", title="Robin"),
+            dict(id="2", title="Robin migration"),
+            dict(id="3", title="Database query plan"),
+        ]
+        with patch.object(batch, "fetch", return_value=(None, True, data)) as net:
+            r = batch.search(
+                [("paper", "Robin")], budget=1, limit=2, focus="database query"
+            )
+        net.assert_called_once_with("paper", "Robin", 10)
+        self.assertEqual([x["id"] for x in r["results"]], ["1", "3"])
+        self.assertEqual(r["unique"], 3)
+        self.assertEqual(len(r["queries"][0]["items"]), 3)
+        self.assertEqual(r["requests"], 1)
+
+    def test_abstract_verification_keeps_method_beside_problem(self):
+        text = (
+            b'<blockquote class="abstract mathjax">'
+            b"Existing workloads need a huge vector index. "
+            b"We propose Nectar, a page sharing policy. "
+            b"This additional text is not part of the method.</blockquote>"
+        )
+        with patch.object(batch, "urlopen", return_value=io.BytesIO(text)) as net:
+            item = dict(kind="paper", id="2402.00001")
+            result = batch.verify(item, "vector index Nectar", 3)
+        self.assertIn("huge vector index", result["excerpt"])
+        self.assertIn("We propose Nectar", result["excerpt"])
+        self.assertNotIn("additional text", result["excerpt"])
+        self.assertLessEqual(len(result["excerpt"]), 440)
+        self.assertEqual(net.call_count, 1)
+
+    def test_directory_tie_favors_two_corroborating_words(self):
+        lines = [
+            f"- [local](https://github.com/org/candidate-{i}) - Local document search."
+            for i in range(10)
+        ]
+        lines += [
+            "- [tool](https://github.com/tools/document-search) - Local document search.",
+            "- [label](https://github.com/tools/local-search) - Cloud hosting.",
+        ]
+        got = batch.directory_leads(
+            "\n".join(lines), "org/list", "local document search"
+        )
+        self.assertEqual(got[0]["name"], "tools/document-search")
+        self.assertEqual(
+            [x["name"] for x in got[1:]], [f"org/candidate-{i}" for i in range(7)]
+        )
+
     def test_collection_recovers_late_repositories_when_search_is_limited(self):
         data = (
             b"# Curated list of indexing tools\n"

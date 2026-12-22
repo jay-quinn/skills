@@ -11,6 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RoutingPolicy(unittest.TestCase):
+    def test_research_queries_and_late_receipts_keep_results(self):
+        guide = (ROOT / "SKILL.md").read_text(encoding="utf8")
+        self.assertIn('--paper "主题三" --focus', guide)
+        self.assertIn("主查先覆盖全部方向", guide)
+        self.assertIn("先派发", guide)
+        self.assertIn("保留主查表格", guide)
+        self.assertIn("检索入口", guide)
+        self.assertIn("不满足硬条件", guide)
+
     def test_dispatch_and_repository_discovery_keep_independent_fallbacks(self):
         for path in ("SKILL.md", "references/multi-agent.md"):
             guide = (ROOT / path).read_text(encoding="utf8")
