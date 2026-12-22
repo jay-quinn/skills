@@ -14,6 +14,8 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from citation_ids import links
+
 ROOT = Path(__file__).resolve().parent
 HEADS = {
     "native": "只用内置 web_search。若不可用只回 UNAVAILABLE，不得用其他工具或猜测。",
@@ -42,6 +44,31 @@ def prompt(mode, question, local=False):
         else ""
     )
     return HEADS[mode] + where + question + COMMON
+
+
+def batch_diagnostics(output):
+    """Keep counts and recognized error codes, never query or evidence text."""
+    errors = []
+    checks = {}
+    for line in output.splitlines():
+        check = re.match(r"^(readme|abstract) \S+ ", line)
+        if check:
+            name = check[1]
+            checks[name] = checks.get(name, 0) + 1
+            detail = line[check.end() :].strip()
+        elif query := re.fullmatch(
+            r"Q\d+ (?:github|ids|paper|arxiv) .+ \d+/(?:\d+|\?) (.+)", line
+        ):
+            detail = query[1]
+        else:
+            continue
+        if re.fullmatch(
+            r"HTTP [45]\d\d|(?:Timeout|Connection|Value|Parse|URL|OS|HTTP)Error|"
+            r"IncompleteRead|TimeoutExpired|short_page|skipped_after_limit",
+            detail,
+        ):
+            errors.append(detail)
+    return dict(errors=errors, checks=checks)
 
 
 def observe(result, line, start):
@@ -83,7 +110,15 @@ def observe(result, line, start):
                 ):
                     observed.append(value)
     if kind == "item.completed" and row[1] == "agent_message":
-        result["answer"] = item.get("text", "")
+        # A late child receipt can prompt a second message. Keep only the
+        # public IDs from the preceding one for review, never for scoring.
+        previous = result.get("answer", "")
+        if previous and (ids := links(previous)):
+            result.setdefault("earlier_citations", []).append(
+                dict(item_id=result.get("answer_item_id"), ids=sorted(ids))
+            )
+        result["answer_item_id"] = row[4]
+        result["answer"] = item.get("text") or ""
     if kind == "item.completed" and row[1] == "command_execution":
         command = str(item.get("command", "")).lower().replace("\\", "/")
         features = {
@@ -107,13 +142,17 @@ def observe(result, line, start):
                 ],
             )
         )
-        # Only accept the bounded numeric summary. Never log raw CLI output,
-        # arguments or URLs, even if a command failed or included credentials.
-        for match in re.finditer(
-            r"(?m)^requests=(\d+)/(\d+) received=(\d+) unique=(\d+) shown=(\d+) "
-            r"partial=(True|False) ms=(\d+) run_id=([a-f0-9]{32})\s*$",
-            str(item.get("aggregated_output", "")),
-        ):
+        # A shell command can print multiple independent batch summaries.
+        output = str(item.get("aggregated_output", ""))
+        batches = list(
+            re.finditer(
+                r"(?m)^requests=(\d+)/(\d+) received=(\d+) unique=(\d+) shown=(\d+) "
+                r"partial=(True|False) ms=(\d+) run_id=([a-f0-9]{32})[ \t\r]*$",
+                output,
+            )
+        )
+        for i, match in enumerate(batches):
+            end = batches[i + 1].start() if i + 1 < len(batches) else len(output)
             result.setdefault("batches", []).append(
                 dict(
                     parent_id=result["run_id"],
@@ -126,6 +165,7 @@ def observe(result, line, start):
                     shown=int(match[5]),
                     partial=match[6] == "True",
                     duration_ms=int(match[7]),
+                    **batch_diagnostics(output[match.end() : end]),
                 )
             )
     if kind == "item.started" and row[1] == "command_execution":

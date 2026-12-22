@@ -107,6 +107,25 @@ class RoutingPolicy(unittest.TestCase):
             ]:
                 self.assertNotIn(hidden, b)
 
+    def test_both_routes_can_start_without_reading_another_guide(self):
+        skill = (ROOT / "SKILL.md").read_text(encoding="utf8")
+        self.assertIn("三个子 Agent", skill)
+        self.assertIn("最多八次", skill)
+        self.assertIn("每路一次", skill)
+        self.assertIn("完整答复", skill)
+        self.assertIn("最早提出", skill)
+
+    def test_late_receipt_must_not_replace_the_answer_with_status(self):
+        for name in ("SKILL.md", "references/multi-agent.md"):
+            with self.subTest(name=name):
+                guide = (ROOT / name).read_text(encoding="utf8")
+                self.assertIn("不单发状态", guide)
+                self.assertIn("保留原有链接", guide)
+                self.assertIn("完整答复", guide)
+                self.assertIn("论文编号", guide)
+                self.assertIn("最多 10 秒", guide)
+                self.assertIn("只等一次", guide)
+
     def test_collab_lifecycle(self):
         events = [
             ["item.started", "collab_tool_call", "spawn_agent", "in_progress", "a"],

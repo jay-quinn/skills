@@ -41,6 +41,82 @@ def run_doc(mode, case, seconds):
 
 
 class Gate(unittest.TestCase):
+    def test_multiple_batch_summaries_do_not_share_counts_or_errors(self):
+        doc = {"events": [], "run_id": "trial"}
+        section = "requests=1/1 received=0 unique=0 shown=0 partial=True ms=42 run_id="
+        output = (
+            section
+            + "b" * 32
+            + "\r\nQ1 ids private 0/? HTTP 429\r\n"
+            + section
+            + "c" * 32
+            + "\nabstract private  ImaginarySecretError\n"
+        )
+        item = dict(type="command_execution", aggregated_output=output, id="i")
+        observe(
+            doc, json.dumps(dict(type="item.completed", item=item)), time.perf_counter()
+        )
+        first, second = doc["batches"]
+        self.assertEqual(first["errors"], ["HTTP 429"])
+        self.assertEqual(first["checks"], {})
+        self.assertEqual(second["errors"], [])
+        self.assertEqual(second["checks"], {"abstract": 1})
+        self.assertNotIn("private", str(doc))
+        self.assertNotIn("Secret", str(doc))
+
+    def test_completed_batch_records_error_categories_without_raw_queries(self):
+        doc = run_doc("skill", questions()[1], 72)
+        data = (
+            "requests=3/3 received=0 unique=0 shown=0 partial=True ms=1724 run_id="
+            + "a" * 32
+            + "\nQ1 github private query 0/? HTTP 403\n"
+            + "readme https://github.com/group/private https://raw.example/path Secret prose\n"
+            + "readme group/other  TimeoutError\n"
+            + "README links (verify attribution): https://arxiv.org/abs/2401.00001\n"
+        )
+        item = dict(
+            type="command_execution",
+            command="python batch_search.py --repo 'private query'",
+            id="b",
+            exit_code=1,
+            aggregated_output=data,
+        )
+        doc["run_id"] = "trial"
+        observe(
+            doc, json.dumps(dict(type="item.completed", item=item)), time.perf_counter()
+        )
+        batch = doc["batches"][0]
+        self.assertEqual(batch["requests"], 3)
+        self.assertEqual(batch["errors"], ["HTTP 403", "TimeoutError"])
+        self.assertEqual(batch["checks"], {"readme": 2})
+        self.assertNotIn("private", str(doc))
+        self.assertNotIn("Secret", str(doc))
+        self.assertNotIn("2401.00001", str(doc))
+
+    def test_followup_does_not_hide_earlier_citations_or_inflate_final_score(self):
+        case = questions()[1]
+        doc = run_doc("skill", case, 55)
+        doc["answer"] = ""
+        messages = [
+            "Checking the manual.",
+            "See https://github.com/owner/tool?key=private and https://arxiv.org/abs/2401.00001",
+            "Supplement: https://github.com/owner/extra",
+        ]
+        for i, body in enumerate(messages):
+            item = dict(type="agent_message", id=f"m{i}", text=body)
+            observe(
+                doc,
+                json.dumps(dict(type="item.completed", item=item)),
+                time.perf_counter(),
+            )
+        self.assertEqual(doc["answer"], messages[-1])
+        self.assertEqual(
+            doc["earlier_citations"],
+            [{"item_id": "m1", "ids": ["2401.00001", "owner/tool"]}],
+        )
+        self.assertNotIn("private", str(doc))
+        self.assertEqual(score(doc, ["owner/tool"])["hits"], [])
+
     def test_review_paper_labels_before_dedup_without_changing_score(self):
         doc = run_doc("skill", questions()[2], 50)
         first = "[Study A](https://arxiv.org/abs/2508.07999)"

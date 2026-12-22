@@ -52,6 +52,10 @@ observed_requests 合计主进程可见的批量请求数和 web_search 完成�
 
 ## 排查
 
+遇到多条答复时，answer 保存最后一条正文，answer_item_id 对应其事件。earlier_citations 只保留前面消息的事件编号和可识别的公开来源 ID。子任务晚到时，最后一条有时只写补充，核对这些 ID 可发现正文被覆盖的情形。评分仍只用最后一条正文。
+
+每个可见批次的 checks 统计 README 和摘要核验次数，errors 只记录识别出的 HTTP 状态码和常见错误类别。命令输出截断、脚本格式变化或子任务未回传时，这两项可能漏记。空列表不代表所有请求成功。评分不使用这两个诊断字段。
+
 review_paper_labels 会在去重前列出同一个 arXiv 编号对应的多个 Markdown 链接名，略过“论文”“摘要”等通用字样。缩写和全名也可能触发提示。先核对论文标题及链接，确认是否误引。该字段只供人工复核，不改动命中数和速度门槛。它不能识别只出现一次的错链或链接外写错的论文名。
 
 每题的 JSON 包含 run_id、UTC 开始时间、入口与提示词哈希、事件、答案和用时。events 的每项依次记录事件类型、项目类型、工具、状态、项目 ID、用量和相对秒数。按项目 ID 配对开始和结束，派发只统计成功完成的唯一项目。进程被时限终止时保留已收到的事件，timed_out 为 true，stop_reason 为 deadline。超过 standard 目标但在进程时限内完成时，over_target 为 true，stop_reason 为 deadline，timed_out 为 false。errors 只记录按错误文本识别的类别，unknown 表示无法分类。旧记录缺少的字段不能据此推断。

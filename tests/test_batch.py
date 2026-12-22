@@ -25,6 +25,74 @@ def repo(n, desc=""):
 
 
 class Batch(unittest.TestCase):
+    def test_search_limit_keeps_direct_readmes_in_the_same_batch(self):
+        bodies = [
+            io.BytesIO(b"Search the literature locally."),
+            io.BytesIO(b"Search the archives by date."),
+        ]
+        with (
+            patch.object(
+                batch, "fetch", side_effect=HTTPError("", 403, "", {}, None)
+            ) as fetch,
+            patch.object(batch, "urlopen", side_effect=bodies) as net,
+        ):
+            data = batch.search(
+                [("github", "archive search")],
+                readmes=["team/one", "group/two"],
+                budget=3,
+                focus="search",
+            )
+        self.assertEqual(fetch.call_count, 1)
+        self.assertEqual(net.call_count, 2)
+        self.assertEqual((data["requests"], data["received"]), (3, 0))
+        self.assertTrue(data["partial"])
+        self.assertEqual(data["queries"][0]["error"], "HTTP 403")
+        output = batch.render(data)
+        self.assertIn("Search the literature locally.", output)
+        self.assertIn("Search the archives by date.", output)
+        self.assertIn("https://github.com/team/one", output)
+        self.assertIn("https://github.com/group/two", output)
+
+    def test_readme_paper_links_are_unverified_deduplicated_and_bounded(self):
+        text = (
+            "The project supports evaluation. See our [paper](https://arxiv.org/pdf/2401.00001v2.pdf).\n"
+            "A new version is at https://arxiv.org/abs/2401.00001v3.\n"
+            "Earlier work arXiv: 2302.1000. Also https://www.arxiv.org/html/2403.00003v1.\n"
+            "Extra reference https://arxiv.org/abs/2403.00004."
+        )
+        with patch.object(
+            batch, "urlopen", return_value=io.BytesIO(text.encode())
+        ) as net:
+            data = batch.search([], readmes=["org/tool"], budget=1, focus="supports")
+        self.assertEqual((net.call_count, data["requests"]), (1, 1))
+        refs = data["checks"][0]["linked_papers"]
+        self.assertEqual(refs, ["2401.00001", "2302.1000", "2403.00003"])
+        output = batch.render(data)
+        note = next(line for line in output.splitlines() if "README links" in line)
+        self.assertIn("verify attribution", note)
+        self.assertEqual(note.count("https://arxiv.org/abs/"), 3)
+        for ref in refs:
+            self.assertIn("https://arxiv.org/abs/" + ref, note)
+        self.assertNotIn("2403.00004", note)
+
+    def test_do_not_turn_similar_domains_or_malformed_ids_into_paper_links(self):
+        text = (
+            b"This project supports document indexing.\n"
+            b"https://notarxiv.org/abs/2401.00001 https://arxiv.org.invalid/abs/2401.00002\n"
+            b"https://arxiv.org/abs/2401.123456 arXiv:2401.00003more\n"
+            b"https://example.com/arxiv.org/abs/2401.00004 arxiv:2401.00005v0"
+        )
+        with patch.object(batch, "urlopen", return_value=io.BytesIO(text)):
+            data = batch.search([], readmes=["team/tool"], budget=1)
+        self.assertEqual(data["checks"][0]["linked_papers"], [])
+        self.assertNotIn("README links", batch.render(data))
+
+    def test_discovered_repositories_are_citable_without_an_extra_request(self):
+        with patch.object(batch, "fetch", return_value=(1, False, [repo(7)])):
+            data = batch.search([("github", "search tool")], budget=1)
+        self.assertEqual(data["requests"], 1)
+        self.assertIn("https://github.com/group/tool7", batch.render(data))
+
     def test_three_method_queries_preserve_originals_without_atom_feed(self):
         # One original and a shared secondary source for each research direction.
         methods = ("First method", "Second method", "Third method")

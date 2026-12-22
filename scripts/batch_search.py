@@ -358,7 +358,10 @@ def verify(item, query, timeout):
         links = list(
             dict.fromkeys(
                 re.findall(
-                    r"(?:arxiv\.org/(?:abs|pdf|html)/|arxiv[.: ]+)(\d{4}\.\d{4,5})",
+                    r"(?<![\w./@-])(?:(?:https?://)?(?:www\.)?arxiv\.org/"
+                    r"(?:abs|pdf|html)/|arxiv[.: \t]+)"
+                    r"(\d{2}(?:0[1-9]|1[0-2])\.\d{4,5})(?:v[1-9]\d*)?"
+                    r"(?:\.pdf)?(?![\w/-]|\.\w)",
                     raw_readme,
                     re.I,
                 )
@@ -561,7 +564,7 @@ def render(r):
             description = " ".join((item.get("description") or "").split())[:250]
             license_id = (item.get("license") or {}).get("spdx_id") or "?"
             archived = " archived" if item.get("archived") else ""
-            text = f"{item['full_name']} {license_id}{archived} | {description}"
+            text = f"https://github.com/{item['full_name']} {license_id}{archived} | {description}"
         else:
             summary = " ".join((item.get("summary") or "").split())
             if r["queries"][i]["source"] == "ids":
@@ -580,14 +583,20 @@ def render(r):
                 text += " | abstract links (verify attribution): " + ", ".join(cited)
         lines.append(f"[{tag}] " + " ".join(text.split()))
     for c in r["checks"]:
+        name = c["name"]
+        if c["tool"] == "readme" and not c["error"]:
+            name = "https://github.com/" + name
         lines.append(
-            f"{c['tool']} {c['name']} {c.get('url', '')} {c['error'] or c['excerpt']}"
+            f"{c['tool']} {name} {c.get('url', '')} {c['error'] or c['excerpt']}"
         )
         if c.get("license_note"):
             lines.append("README license (check scope): " + c["license_note"])
         if c.get("linked_papers"):
             lines.append(
-                "README links (verify attribution): " + ", ".join(c["linked_papers"])
+                "README links (verify attribution): "
+                + ", ".join(
+                    "https://arxiv.org/abs/" + aid for aid in c["linked_papers"]
+                )
             )
     return "\n".join(lines)
 
