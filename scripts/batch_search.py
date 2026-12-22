@@ -328,6 +328,78 @@ def license_note(body):
     return " / ".join(ranked[:2])
 
 
+README_LIMIT = 256_000
+DIRECTORY_LIMIT = 2 * 1024 * 1024
+DIRECTORY_ENTRY = re.compile(
+    r"(?<!!)\[([^\[\]\n]{1,160})\]\(https://github\.com/"
+    r"([a-z0-9][a-z0-9-]{0,38}/[a-z0-9_.-]{1,104})/?\)",
+    re.I | re.ASCII,
+)
+
+
+def is_directory(name, start):
+    """Only extend a read for likely project lists, never follow their links."""
+    slug = name.partition("/")[2]
+    return bool(
+        re.match(r"awesome(?:[-_]|$)", slug, re.I)
+        or re.search(rb"(?im)^#\s+(?:awesome\b|(?:a )?curated list of\b)", start[:4096])
+    )
+
+
+def directory_leads(body, owner, query):
+    """Return focused, unverified list entries with their own descriptions."""
+    words = terms(query)
+    if not words:
+        return []
+    candidates = {}
+    for line in body.splitlines():
+        if len(line) > 4096 or not line.lstrip().startswith(("- ", "* ", "+ ", "|")):
+            continue
+        # Links from badges, issues, and multi-project comparisons cannot
+        # establish which repository a description belongs to.
+        clean = re.sub(r"!\[[^\]\n]*\]\([^)\n]*\)", "", line)
+        if clean.lower().count("github.com/") != 1:
+            continue
+        entry = DIRECTORY_ENTRY.search(clean)
+        if not entry:
+            continue
+        name = re.sub(r"\.git$", "", entry[2], flags=re.I)
+        key = name.lower()
+        if (
+            not valid_name(name)
+            or key == owner.lower()
+            or key.partition("/")[0]
+            in {
+                "topics",
+                "orgs",
+                "search",
+                "features",
+                "collections",
+                "users",
+                "marketplace",
+            }
+        ):
+            continue
+        text = re.sub(
+            r"\[[^\]]*\]\([^)\n]*\)|<[^>]*>|https?://\S+", " ", clean[entry.end() :]
+        )
+        text = " ".join(text.strip(" |*:-\t").split())
+        tokens = terms(text)
+        tokens.update({word[:-1] for word in tokens if word.endswith("s")})
+        inline = (words & tokens) | {
+            word for word in words if re.fullmatch(HAN + "+", word) and word in text
+        }
+        matches = inline | (terms(name.partition("/")[2]) & words)
+        if not inline or len(matches) < min(2, len(words)):
+            continue
+        # Preserve the curator's order for equally relevant entries.
+        rank = (len(matches), len(inline))
+        if key not in candidates or rank > candidates[key][0]:
+            candidates[key] = (rank, dict(name=name, excerpt=text[:180]))
+    ranked = sorted(candidates.values(), key=lambda pair: pair[0], reverse=True)
+    return [entry for _, entry in ranked[:8]]
+
+
 def verify(item, query, timeout):
     if item["kind"] == "repo":
         name = item["full_name"]
@@ -339,8 +411,24 @@ def verify(item, query, timeout):
     with urlopen(
         Request(url, headers={"User-Agent": "wide-search/3"}), timeout=timeout
     ) as resp:
-        raw = resp.read(256001)
-    body = raw[:256000].decode("utf8", "replace")
+        maximum = README_LIMIT
+        raw = resp.read(maximum + 1)
+        directory = item["kind"] == "repo" and is_directory(name, raw)
+        if directory and query.strip() and len(raw) > maximum:
+            maximum = DIRECTORY_LIMIT
+            raw += resp.read(maximum + 1 - len(raw))
+    truncated = len(raw) > maximum
+    body = raw[:maximum].decode("utf8", "replace")
+    if directory:
+        # A partial final line could turn a clipped URL into a different name.
+        complete = body.rpartition("\n")[0] if truncated else body
+        related = directory_leads(complete, name, query)
+        return dict(
+            url=url,
+            excerpt="Project directory, not individual project documentation.",
+            related_repos=related,
+            truncated=truncated,
+        )
     if item["kind"] == "paper":
         abstract = re.search(
             r'<blockquote[^>]*class="abstract[^"]*"[^>]*>(.*?)</blockquote>', body, re.S
@@ -374,9 +462,7 @@ def verify(item, query, timeout):
     )
     if not proof:
         raise ValueError("empty excerpt")
-    evidence = dict(
-        url=url, excerpt=proof, linked_papers=links, truncated=len(raw) > 256000
-    )
+    evidence = dict(url=url, excerpt=proof, linked_papers=links, truncated=truncated)
     if item["kind"] == "repo":
         note = license_note(body)
         if note:
@@ -531,7 +617,7 @@ def search(tasks, *, budget=4, check=0, limit=None, timeout=10, readmes=(), focu
         requests=sum(len(r["trace"]) for r in rows) + len(checks),
         budget=budget,
         partial=any(r["partial"] for r in rows)
-        or any(c["error"] for c in checks)
+        or any(c["error"] or c.get("truncated") for c in checks)
         or len(checks) < len(targets)
         or len(unique) < check,
         received=sum(r["returned"] for r in rows),
@@ -589,6 +675,12 @@ def render(r):
         lines.append(
             f"{c['tool']} {name} {c.get('url', '')} {c['error'] or c['excerpt']}"
         )
+        if c.get("truncated"):
+            lines.append("truncated: only the beginning of this document was read")
+        if c.get("related_repos"):
+            lines.append("directory leads (unverified):")
+            for entry in c["related_repos"]:
+                lines.append(f"https://github.com/{entry['name']} | {entry['excerpt']}")
         if c.get("license_note"):
             lines.append("README license (check scope): " + c["license_note"])
         if c.get("linked_papers"):

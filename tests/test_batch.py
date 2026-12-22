@@ -25,6 +25,104 @@ def repo(n, desc=""):
 
 
 class Batch(unittest.TestCase):
+    def test_collection_recovers_late_repositories_when_search_is_limited(self):
+        data = (
+            b"# Curated list of indexing tools\n"
+            + b"intro\n" * 43000
+            + b"- [Finder](https://github.com/demo/finder) [![CI](https://badge.example/ci)](https://ci.example/) - Search local documents.\n"
+            + b"- [Other](https://github.com/demo/other) - Translates documents.\n"
+            + b"- [Mirror](https://github.com/DEMO/FINDER/tree/main) - Search local documents.\n"
+            + b"- [Indexer](https://github.com/example/indexer.git) - Local document search.\n"
+        )
+        with (
+            patch.object(batch, "fetch", side_effect=HTTPError("", 403, "", {}, None)),
+            patch.object(batch, "urlopen", return_value=io.BytesIO(data)) as net,
+        ):
+            r = batch.search(
+                [("github", "local search")],
+                readmes=["group/awesome-indexes"],
+                focus="search local document",
+                budget=2,
+            )
+        self.assertEqual((r["requests"], r["received"], net.call_count), (2, 0, 1))
+        self.assertTrue(r["partial"])
+        self.assertEqual(r["queries"][0]["error"], "HTTP 403")
+        check = r["checks"][0]
+        self.assertFalse(check["truncated"])
+        self.assertEqual(
+            [x["name"] for x in check["related_repos"]],
+            ["demo/finder", "example/indexer"],
+        )
+        self.assertIn("Search local documents", check["related_repos"][0]["excerpt"])
+        shown = batch.render(r)
+        self.assertIn("directory leads (unverified)", shown)
+        self.assertIn("https://github.com/demo/finder", shown)
+        self.assertIn("https://github.com/example/indexer", shown)
+        self.assertNotIn("badge.example", shown)
+        self.assertNotIn("demo/other", shown)
+        self.assertNotIn("DEMO/FINDER", shown)
+
+    def test_collection_bounds_and_untrusted_markdown(self):
+        bad = (
+            "# Awesome local search tools\n"
+            "- [source](https://github.com/team/list) - Local search.\n"
+            "- [topic](https://github.com/topics/local) - Local search.\n"
+            "- [path](https://example.test/https://github.com/owner/decoy) - Local search.\n"
+            "- [fake](https://github.com.example.com/owner/fake) - Local search.\n"
+            "- [bad](https://github.com/owner/bad%20link) - Local search.\n"
+            "- [relative](https://github.com/../oops) - Local search.\n"
+            "- [ambiguous](https://github.com/g/a) or [alternative](https://github.com/g/b) - Local search.\n"
+            "- [license](https://github.com/team/list/blob/main/LICENSE) - MIT License.\n"
+            "- [badge](https://github.com/group/badge/actions/workflows/build.yml) - Local search.\n"
+            "- [url](https://github.com/group/url) - https://example.com/local/search\n"
+            "- ![search](https://github.com/group/picture) - Local search.\n"
+        )
+        useful = "".join(
+            f"- [tool {n}](https://github.com/Tools/X-{n}) - Supports local search.\n"
+            for n in range(12)
+        )
+        body = (bad + useful).encode() + b".\n" * (1024 * 1024)
+        with patch.object(batch, "urlopen", return_value=io.BytesIO(body)):
+            r = batch.search([], readmes=["team/list"], focus="local search", budget=1)
+        check = r["checks"][0]
+        self.assertEqual(
+            [x["name"] for x in check["related_repos"]],
+            ["Tools/X-" + str(n) for n in range(8)],
+        )
+        self.assertTrue(check["truncated"])
+        self.assertTrue(r["partial"])
+        self.assertNotIn("license_note", check)
+        self.assertIn("truncated", batch.render(r))
+        self.assertNotIn("example.com", batch.render(r))
+
+    def test_collection_does_not_invent_matches_or_expand_normal_readmes(self):
+        line = "- [tool](https://github.com/demo/one) - Supports local search.\n"
+        for query in ("", "视频 解码"):
+            with patch.object(batch, "urlopen", return_value=io.BytesIO(line.encode())):
+                r = batch.search(
+                    [], readmes=["team/awesome-tools"], focus=query, budget=1
+                )
+                self.assertEqual(r["checks"][0]["related_repos"], [])
+                self.assertNotIn("https://github.com/demo/one", batch.render(r))
+        data = b"Normal project README.\n" + b"x " * 128000 + line.encode()
+        with patch.object(batch, "urlopen", return_value=io.BytesIO(data)):
+            result = batch.search(
+                [], readmes=["team/tool"], focus="local search", budget=1
+            )
+        check = result["checks"][0]
+        self.assertTrue(check["truncated"])
+        self.assertNotIn("related_repos", check)
+        self.assertNotIn("demo/one", batch.render(result))
+
+    def test_collection_chinese_and_markdown_tables(self):
+        line = "| [文档工具](https://github.com/org/table) | 支持离线提取表格，无需联网。 |\n"
+        with patch.object(batch, "urlopen", return_value=io.BytesIO(line.encode())):
+            r = batch.search(
+                [], readmes=["org/awesome-docs"], focus="离线 表格", budget=1
+            )
+        self.assertEqual(r["checks"][0]["related_repos"][0]["name"], "org/table")
+        self.assertIn("支持离线提取表格", batch.render(r))
+
     def test_search_limit_keeps_direct_readmes_in_the_same_batch(self):
         bodies = [
             io.BytesIO(b"Search the literature locally."),

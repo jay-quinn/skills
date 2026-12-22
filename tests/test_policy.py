@@ -11,6 +11,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RoutingPolicy(unittest.TestCase):
+    def test_dispatch_and_repository_discovery_keep_independent_fallbacks(self):
+        for path in ("SKILL.md", "references/multi-agent.md"):
+            guide = (ROOT / path).read_text(encoding="utf8")
+            self.assertIn("宿主明确允许", guide)
+            self.assertIn("同一次工具调用", guide)
+            self.assertIn("禁止嵌套", guide)
+            self.assertIn("不重复派发", guide)
+            self.assertIn("不要两路都查 GitHub 搜索", guide)
+        guide = (ROOT / "SKILL.md").read_text(encoding="utf8")
+        self.assertIn("directory leads", guide)
+        self.assertIn("未核实的线索", guide)
+        self.assertIn("领域词和任务词", guide)
+
     def test_all_arms_can_opt_in_to_the_same_search_backend(self):
         cases = list(schedule("triple", None))
         self.assertEqual(len(cases), 18)
