@@ -1,5 +1,6 @@
 import sys
 import io
+import shlex
 from http.client import IncompleteRead
 import tempfile
 from pathlib import Path
@@ -552,11 +553,11 @@ Read the paper at https://arxiv.org/abs/2402.12345v1
     def test_documented_search_budget_covers_queries_and_readme(self):
         def fake_fetch(source, query, timeout):
             if source == "github":
-                return 1, False, [repo(1, "CPU graph ANN")]
+                return 1, False, [repo(1, "Sample tool")]
             return (
                 1,
                 False,
-                [dict(id="2401.12345", title="ANN recall", summary="HNSW IVF-PQ")],
+                [dict(id="2401.12345", title="Sample paper", summary="Evaluation")],
             )
 
         def fake_verify(item, query, timeout):
@@ -568,13 +569,47 @@ Read the paper at https://arxiv.org/abs/2402.12345v1
             patch.object(batch.time, "sleep"),
         ):
             result = batch.search(
-                [("github", "local cpu graph ANN"), ("paper", "HNSW IVF PQ recall")],
+                [("github", "sample tool"), ("paper", "method evaluation")],
                 budget=3,
-                readmes=["microsoft/DiskANN"],
+                readmes=["owner/project"],
             )
         self.assertEqual(result["requests"], 3)
         self.assertEqual(fetch.call_count, 2)
         self.assertEqual(verify.call_count, 1)
+
+    def test_broad_first_round_examples_run_with_two_requests_in_reserve(self):
+        guide = Path(__file__).resolve().parents[1] / "references/multi-agent.md"
+        lines = guide.read_text(encoding="utf8").splitlines()
+        samples = [line for line in lines if line.startswith("python ")]
+        self.assertEqual(len(samples), 4)
+
+        def fake_fetch(source, query, timeout):
+            if source == "github":
+                return 1, False, [repo(1)]
+            ids = query.split(",") if source == "ids" else ["2401.00003"]
+            return (
+                len(ids),
+                False,
+                [dict(id=pid, title="Sample", summary="Example") for pid in ids],
+            )
+
+        calls = []
+        for line, count in zip(samples, [1, 1, 1, 3]):
+            argv = shlex.split(line.replace("ID1,ID2", "2401.00001,2401.00002"))
+            self.assertEqual(argv[4], "<技能目录>/scripts/batch_search.py")
+            with (
+                self.subTest(command=line),
+                patch.object(sys, "argv", argv[4:]),
+                patch.object(sys, "stdout", io.StringIO()) as output,
+                patch.object(batch, "fetch", side_effect=fake_fetch) as fetch,
+                patch.object(batch, "verify", return_value={"excerpt": "ok"}) as verify,
+            ):
+                self.assertEqual(batch.main(), 0)
+                self.assertIn(f"requests={count}/{count} ", output.getvalue())
+                calls.extend(c.args[:2] for c in fetch.call_args_list)
+                calls.extend(("readme", c.args[0]["id"]) for c in verify.call_args_list)
+        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(set(calls)), 6)
 
     def test_evidence_boundary(self):
         with (
