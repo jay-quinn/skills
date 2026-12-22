@@ -25,6 +25,31 @@ def repo(n, desc=""):
 
 
 class Batch(unittest.TestCase):
+    def test_three_method_queries_preserve_originals_without_atom_feed(self):
+        # One original and a shared secondary source for each research direction.
+        methods = ("First method", "Second method", "Third method")
+
+        def lookup(query, timeout, *, details):
+            index = methods.index(query) + 1
+            return [
+                dict(id=f"2401.0000{index}", title=query, summary="Original work"),
+                dict(id="2401.00004", title="Overview", summary="Background"),
+            ]
+
+        with (
+            patch.object(batch.paper_index, "search", side_effect=lookup),
+            patch.object(batch.arxiv_search, "by_ids") as atom,
+            patch.object(batch.time, "sleep"),
+        ):
+            result = batch.search(
+                [("paper", name) for name in methods], limit=3, budget=3
+            )
+        self.assertEqual([row["title"] for row in result["results"]], list(methods))
+        self.assertEqual(result["unique"], 4)
+        self.assertEqual(result["requests"], 3)
+        self.assertTrue(result["partial"])
+        atom.assert_not_called()
+
     def test_title_and_normalized_permalink_stay_together(self):
         hits = [
             dict(id="2401.00001", title="First work", summary="First summary."),
